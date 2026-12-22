@@ -214,6 +214,7 @@ function App() {
       try {
         const res = await fetch('https://hello500kkl-create.github.io/demo_websites/streaming_catalog/catalog.json', { cache: 'no-store' });
         if (!res.ok) throw new Error('Failed to load catalog.json');
+        const data = await res.json();
         console.log('Catalog URL:', res.url, 'Status:', res.status);
         const listRaw = Array.isArray(data?.items) ? data.items : [];
         const list = listRaw.map(normalizeItem).filter((it) => it.title && it.cid && it.cover);
