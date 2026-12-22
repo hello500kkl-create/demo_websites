@@ -1,3 +1,4 @@
+
 {
   "items": [
     {
@@ -26,7 +27,13 @@
       "tags": ["open"],
       "category": "Documentary",
       "author": "lmn1j9pnpx98cqu80tnpj9xz0jutmkw09gmlcl6y2h"
+    },
+    {
+      "title": "My Flow AI Video",
+      "cid": "lumen://ipfs/bafybeihtaux54t7s73wqvfhr3jz7a7yqz6u7xzmjd5wcrdodvrzwtdzsae",
+      "year": 2026,
+      "tags": ["video", "AI", "open"],
+      "category": "Featured"
     }
   ]
 }
-
