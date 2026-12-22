@@ -1,547 +1,256 @@
-const React = window.React;
-const { useEffect, useMemo, useRef, useState } = React;
 
-const L = () => (window && window.lumen) || null;
-let __hlsScriptPromise = null;
+const root = document.getElementById("app");
 
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
+const styles = `
+*{box-sizing:border-box}
+body{margin:0;background:#080914;color:#fff;font-family:Arial,sans-serif}
+button{cursor:pointer;border:0}
+.app{min-height:100vh;background:radial-gradient(ellipse at 80% 0%,#25205b 0%,#080914 48%);padding-bottom:50px}
+.nav{height:75px;padding:0 6%;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff15}
+.logo{font-size:25px;font-weight:900;letter-spacing:-1px}
+.logo span{color:#a78bfa}
+.navtag{font-size:12px;color:#c4b5fd;border:1px solid #7656ca;padding:9px 14px;border-radius:20px}
+.hero{padding:65px 6% 45px}
+.eyebrow{color:#a78bfa;font-size:12px;letter-spacing:3px;font-weight:bold}
+.hero h1{font-size:clamp(38px,7vw,65px);max-width:650px;line-height:1.05;margin:18px 0}
+.hero h1 span{background:linear-gradient(90deg,#a78bfa,#60a5fa);background-clip:text;color:transparent}
+.hero p{color:#aaaac2;max-width:480px;line-height:1.7}
+.search{margin-top:25px;width:min(420px,100%);padding:14px 18px;border-radius:12px;border:1px solid #ffffff25;background:#ffffff0b;color:white;outline:none}
+.section{padding:15px 6% 35px}
+.section h2{font-size:21px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:20px}
+.card{background:#151526;border:1px solid #ffffff12;border-radius:15px;overflow:hidden;transition:.2s}
+.card:hover{transform:translateY(-5px);border-color:#8b5cf6}
+.cover{width:100%;height:240px;object-fit:cover;background:linear-gradient(135deg,#28204e,#10182f)}
+.info{padding:14px}
+.info h3{font-size:15px;line-height:1.4;min-height:40px;margin:0 0 8px}
+.meta{font-size:12px;color:#9999b5;margin-bottom:14px}
+.actions{display:flex;gap:7px;flex-wrap:wrap}
+.btn{padding:9px 12px;border-radius:8px;font-size:12px;font-weight:bold}
+.primary{background:linear-gradient(90deg,#7c3aed,#4f46e5);color:white}
+.secondary{background:#292943;color:#ddd}
+.empty{color:#aaa;padding:20px 0}
+.footer{text-align:center;color:#77778f;font-size:12px;padding:30px}
+.overlay{position:fixed;inset:0;background:#000e;z-index:10;display:flex;align-items:center;justify-content:center;padding:20px}
+.player{width:min(850px,100%);background:#151526;border:1px solid #ffffff25;border-radius:16px;padding:15px}
+.player video{width:100%;max-height:65vh;background:black}
+.close{float:right;background:#292943;color:white;padding:9px 14px;border-radius:8px;margin-bottom:12px}
+@media(max-width:500px){.hero{padding-top:45px}.cover{height:210px}.nav{padding:0 5%}}
+`;
+
+const style = document.createElement("style");
+style.textContent = styles;
+document.head.appendChild(style);
+
+let items = [];
+
+function getLumen() {
+  return window.lumen || null;
 }
 
-function truncate(s, n = 10) {
-  const str = String(s || '');
-  if (!str) return '';
-  return str.length <= 2 * n + 3 ? str : str.slice(0, n) + '...' + str.slice(-n);
-}
+async function resolveMedia(value) {
+  const lumen = getLumen();
 
-function useToast() {
-  const [toast, setToast] = useState({ open: false, kind: 'info', message: '' });
-  const timerRef = useRef(null);
-
-  function hide() {
-    setToast((t) => ({ ...t, open: false }));
+  if (lumen && typeof lumen.resolveUrl === "function") {
+    try {
+      return await lumen.resolveUrl(value);
+    } catch (e) {}
   }
 
-  function show(message, kind = 'info', ms = 2600) {
-    const msg = String(message || '').trim();
-    if (!msg) return;
+  if (value.startsWith("http")) return value;
 
-    setToast({ open: true, kind, message: msg });
-
-    try {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    } catch {}
-    timerRef.current = setTimeout(() => hide(), ms);
+  if (value.startsWith("lumen://ipfs/")) {
+    const cid = value.replace("lumen://ipfs/", "");
+    return "https://ipfs.io/ipfs/" + cid;
   }
 
-  useEffect(() => {
-    return () => {
-      try {
-        if (timerRef.current) clearTimeout(timerRef.current);
-      } catch {}
-    };
-  }, []);
-
-  return { toast, show, hide };
+  return value;
 }
 
-let __gatewayBasePromise = null;
-async function getGatewayBase() {
-  if (__gatewayBasePromise) return __gatewayBasePromise;
-  __gatewayBasePromise = (async () => {
-    // 1) If running inside the Lumen Browser app renderer, use its settings.
-    try {
-      const api = L();
-      if (api?.settingsGetAll) {
-        const res = await api.settingsGetAll();
-        const base = String(res?.settings?.localGatewayBase || '').trim();
-        if (base) return base.replace(/\/+$/, '');
-      }
-    } catch {}
+function render() {
+  root.innerHTML = `
+    <div class="app">
+      <nav class="nav">
+        <div class="logo">LUMEN<span>STREAM</span></div>
+        <div class="navtag">POWERED BY LUMEN</div>
+      </nav>
 
-    // 2) Use the document <base href="..."> injected by the Lumen Browser (domain viewer).
-    //    Prefer the <base> element because some browsers keep document.baseURI as "blob:".
-    const candidates = [];
-    try {
-      const baseEl = document.querySelector('base[href]');
-      if (baseEl?.href) candidates.push(String(baseEl.href));
-    } catch {}
-    try {
-      if (document.baseURI) candidates.push(String(document.baseURI));
-    } catch {}
-    try {
-      if (location?.href) candidates.push(String(location.href));
-    } catch {}
-    for (const c of candidates) {
-      try {
-        const u = new URL(String(c || ''));
-        if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin;
-      } catch {}
-    }
+      <header class="hero">
+        <div class="eyebrow">THE DECENTRALIZED ENTERTAINMENT NETWORK</div>
+        <h1>Watch beyond <span>limits.</span></h1>
+        <p>Discover and stream open content through decentralized technology. Your content, your network, your freedom.</p>
+        <input class="search" id="search" placeholder="Search movies and videos..." />
+      </header>
 
-    // 3) Last resort fallback for local testing.
-    return 'http://127.0.0.1:8080';
-  })();
-  return __gatewayBasePromise;
-}
+      <section class="section">
+        <h2>Explore the collection ✦</h2>
+        <div class="grid" id="catalog">
+          <div class="empty">Loading your collection...</div>
+        </div>
+      </section>
 
-async function resolveUrl(u) {
-  const raw = String(u || '').trim();
-  if (!raw) return '';
-  try {
-    if (L()?.resolveUrl) return await L().resolveUrl(raw);
-  } catch {}
-  if (/^https?:\/\//i.test(raw)) return raw;
-  if (/^lumen:\/\//i.test(raw)) {
-    const s = raw.replace(/^lumen:\/\//i, '');
-    const base = await getGatewayBase();
-    return base.replace(/\/+$/, '') + '/' + s.replace(/^\/+/, '');
-  }
-  if (/^\/(ipfs|ipns)\//i.test(raw)) {
-    const base = await getGatewayBase();
-    return base.replace(/\/+$/, '') + raw;
-  }
-  return raw;
-}
+      <footer class="footer">
+        Built for the Lumen Network · Decentralized content for everyone
+      </footer>
+    </div>
+  `;
 
-function parseLumenIpfsTarget(u) {
-  const raw = String(u || '').trim();
-  if (!/^lumen:\/\/ipfs\//i.test(raw)) return null;
-  const body = raw.replace(/^lumen:\/\/ipfs\//i, '');
-  const match = body.match(/^([^/?#]+)(\/[^?#]*)?([?#].*)?$/);
-  if (!match) return null;
-  return {
-    cid: String(match[1] || '').trim(),
-    path: String(match[2] || '/'),
-    suffix: String(match[3] || ''),
-  };
-}
-
-function isHlsUrl(u) {
-  const raw = String(u || '').trim();
-  if (!raw) return false;
-  try {
-    const parsed = new URL(raw, window.location.href);
-    return /\.m3u8$/i.test(parsed.pathname || '');
-  } catch {}
-  return /\.m3u8(?:[?#].*)?$/i.test(raw);
-}
-
-function sanitizeHlsUrl(u) {
-  return String(u || '').replace(/%(?![0-9A-Fa-f]{2})/g, '%25');
-}
-
-function preferSameOriginIpfsSubdomainUrl(original, fallback) {
-  const parsed = parseLumenIpfsTarget(original);
-  if (!parsed || !/^bafy[a-z0-9]{20,}$/i.test(parsed.cid)) return fallback;
-  try {
-    const here = new URL(window.location.href);
-    const port = here.port ? `:${here.port}` : '';
-    return `${here.protocol}//${parsed.cid.toLowerCase()}.ipfs.localhost${port}${parsed.path || '/'}${parsed.suffix || ''}`;
-  } catch {
-    return fallback;
-  }
-}
-
-async function ensureHlsJs() {
-  if (window.Hls) return window.Hls;
-  if (__hlsScriptPromise) return __hlsScriptPromise;
-  __hlsScriptPromise = new Promise((resolve, reject) => {
-    try {
-      const existing = document.querySelector('script[data-hls-js="true"]');
-      if (existing) {
-        existing.addEventListener('load', () => resolve(window.Hls || null), { once: true });
-        existing.addEventListener('error', () => reject(new Error('Failed to load hls.js')), { once: true });
-        return;
-      }
-
-      const script = document.createElement('script');
-      script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
-      script.async = true;
-      script.dataset.hlsJs = 'true';
-      script.onload = () => resolve(window.Hls || null);
-      script.onerror = () => reject(new Error('Failed to load hls.js'));
-      document.head.appendChild(script);
-    } catch (e) {
-      reject(e);
-    }
+  document.getElementById("search").addEventListener("input", e => {
+    showItems(e.target.value);
   });
-  try {
-    return await __hlsScriptPromise;
-  } catch (e) {
-    __hlsScriptPromise = null;
-    throw e;
-  }
+
+  showItems();
 }
 
-function pickCategory(it) {
-  return String(it?.category || 'Catalog').trim() || 'Catalog';
-}
+async function showItems(search = "") {
+  const container = document.getElementById("catalog");
+  if (!container) return;
 
-function normalizeItem(raw) {
-  const it = raw && typeof raw === 'object' ? raw : {};
-  const title = String(it.title || '').trim();
-  const cid = String(it.cid || '').trim();
-  const cover = String(it.cover || '').trim();
-  const year = Number(it.year || 0) || null;
-  const tags = Array.isArray(it.tags) ? it.tags.map((t) => String(t || '').trim()).filter(Boolean) : [];
-  const category = pickCategory(it);
-  const author = String(it.author || '').trim();
-  return { title, cid, cover, year, tags, category, author };
-}
-
-async function safeCall(fn) {
-  try {
-    return await fn();
-  } catch (e) {
-    return { ok: false, error: String(e?.message || e || 'failed') };
-  }
-}
-
-function App() {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [items, setItems] = useState([]);
-  const [hero, setHero] = useState(null);
-  const [search, setSearch] = useState('');
-  const [player, setPlayer] = useState({ open: false, title: '', src: '', isHls: false });
-  const { toast, show: showToast, hide: hideToast } = useToast();
-
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      setError('');
-      try {
-        const res = await fetch('catalog.json', { cache: 'no-store' });
-        if (!res.ok) throw new Error('Failed to load catalog.json');
-        const data = await res.json();
-        const listRaw = Array.isArray(data?.items) ? data.items : [];
-        const list = listRaw.map(normalizeItem).filter((it) => it.title && it.cid && it.cover);
-        setItems(list);
-        setHero(list[0] || null);
-      } catch (e) {
-        setError(String(e?.message || e));
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
-
-  const grouped = useMemo(() => {
-    const q = String(search || '').trim().toLowerCase();
-    const filtered = q
-      ? items.filter((it) => it.title.toLowerCase().includes(q) || it.tags.join(' ').toLowerCase().includes(q))
-      : items;
-    const m = new Map();
-    for (const it of filtered) {
-      const cat = pickCategory(it);
-      if (!m.has(cat)) m.set(cat, []);
-      m.get(cat).push(it);
-    }
-    return Array.from(m.entries()).map(([category, list]) => ({ category, list }));
-  }, [items, search]);
-
-  async function play(it) {
-    const resolved = await resolveUrl(it.cid);
-    const isHls = isHlsUrl(it.cid) || isHlsUrl(resolved);
-    const src = isHls ? preferSameOriginIpfsSubdomainUrl(it.cid, resolved) : resolved;
-    console.log('[streaming_catalog] play', { original: it.cid, resolved, src, isHls });
-    setPlayer({ open: true, title: it.title, src, isHls });
-  }
-
-  async function pin(it) {
-    const fn = L()?.save || L()?.pin;
-    if (!fn) {
-      showToast('Save not available in this context.', 'warn');
-      return;
-    }
-    const res = await safeCall(() => fn({ cidOrUrl: it.cid, name: it.title }));
-    if (res?.ok) showToast('Saved.', 'success');
-    else if (res?.error === 'busy') showToast('Already processing...', 'warn');
-    else showToast('Save failed: ' + String(res?.error || 'failed'), 'error', 3400);
-  }
-
-  async function tip(it) {
-    if (!L()?.sendToken) {
-      showToast('Tip not available in this context.', 'warn');
-      return;
-    }
-    const to = it.author || '';
-    const memo = `Tip for ${it.title}`;
-    const res = await safeCall(() => L().sendToken({ to, memo, amountLmn: 1 }));
-    if (res?.ok) showToast('Sent.', 'success');
-    else if (res?.error === 'busy') showToast('Already processing...', 'warn');
-    else if (res?.error && res.error !== 'user_cancelled') showToast('Send failed: ' + String(res?.error || 'failed'), 'error', 3400);
-  }
-
-  function Hero() {
-    if (!hero) return null;
-    const [bg, setBg] = useState('');
-    useEffect(() => {
-      (async () => setBg(await resolveUrl(hero.cover)))();
-    }, [hero]);
-
-    return (
-      React.createElement('section', { className: 'relative h-[62vh] min-h-[420px] w-full overflow-hidden' },
-        bg ? React.createElement('img', {
-          src: bg,
-          className: 'absolute inset-0 w-full h-full object-cover opacity-90',
-          alt: '',
-          onError: () => console.warn('[streaming_catalog] hero cover failed to load', { cover: hero.cover, resolved: bg })
-        }) : null,
-        React.createElement('div', { className: 'shade absolute inset-0' }),
-        React.createElement('div', { className: 'relative z-10 max-w-6xl mx-auto px-6 pt-24' },
-          React.createElement('div', { className: 'max-w-xl' },
-            React.createElement('h1', { className: 'text-4xl md:text-5xl font-extrabold leading-tight' }, hero.title),
-            React.createElement('div', { className: 'mt-3 flex flex-wrap items-center gap-2 text-sm text-white/80' },
-              hero.year ? React.createElement('span', { className: 'px-2 py-1 rounded bg-white/10' }, hero.year) : null,
-              (hero.tags || []).slice(0, 3).map((t) => React.createElement('span', { key: t, className: 'px-2 py-1 rounded bg-white/10' }, t))
-            ),
-            React.createElement('div', { className: 'mt-6 flex flex-wrap gap-3' },
-              React.createElement('button', { className: 'px-5 py-3 rounded bg-white text-black font-bold hover:bg-white/90', onClick: () => play(hero) }, 'Play'),
-              React.createElement('button', { className: 'px-5 py-3 rounded bg-white/20 font-bold hover:bg-white/25', onClick: () => tip(hero) }, 'Tip'),
-              React.createElement('button', { className: 'px-5 py-3 rounded bg-white/20 font-bold hover:bg-white/25', onClick: () => pin(hero) }, 'Save')
-            )
-          )
-        )
-      )
-    );
-  }
-
-  function Row({ title, list }) {
-    const ref = useRef(null);
-    return (
-      React.createElement('section', { className: 'mt-8' },
-        React.createElement('div', { className: 'px-6 max-w-6xl mx-auto' },
-          React.createElement('div', { className: 'flex items-center justify-between mb-2' },
-            React.createElement('h2', { className: 'text-xl font-bold' }, title)
-          )
-        ),
-        React.createElement('div', { className: 'relative row-mask' },
-          React.createElement('div', { ref, className: 'flex gap-3 overflow-x-auto px-6 pb-2 max-w-6xl mx-auto scroll-smooth' },
-            list.map((it) => React.createElement(Card, { key: it.cid, it, onPlay: play, onTip: tip, onPin: pin }))
-          )
-        )
-      )
-    );
-  }
-
-  function Card({ it, onPlay, onTip, onPin }) {
-    const [src, setSrc] = useState('');
-    useEffect(() => { (async () => setSrc(await resolveUrl(it.cover)))(); }, [it.cover]);
-    return (
-      React.createElement('div', { className: 'relative w-[160px] md:w-[190px] flex-none group' },
-        React.createElement('div', { className: 'relative' },
-          React.createElement('button', { className: 'w-full text-left', onClick: () => onPlay(it), type: 'button' },
-            React.createElement('div', { className: 'relative overflow-hidden rounded-md bg-neutral-900 aspect-[2/3]' },
-              src ? React.createElement('img', {
-                src,
-                className: 'absolute inset-0 w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200',
-                alt: '',
-                loading: 'lazy',
-                onError: () => console.warn('[streaming_catalog] card cover failed to load', { cover: it.cover, resolved: src })
-              }) : null,
-              React.createElement('div', { className: 'absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors' })
-            ),
-            React.createElement('div', { className: 'mt-2' },
-              React.createElement('div', { className: 'text-sm font-semibold leading-snug' }, it.title),
-              React.createElement('div', { className: 'text-xs text-white/60 flex items-center gap-2' },
-                it.year ? React.createElement('span', null, it.year) : null
-              )
-            )
-          ),
-          React.createElement('div', { className: 'absolute top-2 right-2 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity' },
-            React.createElement('button', { className: 'px-2 py-1 rounded bg-black/70 text-xs', onClick: (e) => { e.preventDefault(); e.stopPropagation(); onTip(it); }, type: 'button' }, 'Tip'),
-            React.createElement('button', { className: 'px-2 py-1 rounded bg-black/70 text-xs', onClick: (e) => { e.preventDefault(); e.stopPropagation(); onPin(it); }, type: 'button' }, 'Save')
-          )
-        )
-      )
-    );
-  }
-
-  function VideoSurface({ src, isHls }) {
-    const videoRef = useRef(null);
-    const [playbackError, setPlaybackError] = useState('');
-
-    useEffect(() => {
-      let cancelled = false;
-      let hls = null;
-
-      (async () => {
-        const video = videoRef.current;
-        if (!video) return;
-
-        setPlaybackError('');
-        try {
-          video.pause?.();
-        } catch {}
-        try {
-          video.removeAttribute('src');
-          video.load?.();
-        } catch {}
-
-        if (!src) return;
-
-        if (!isHls) {
-          video.src = src;
-          return;
-        }
-
-        const safeSrc = sanitizeHlsUrl(src);
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = safeSrc;
-          return;
-        }
-
-        const Hls = await ensureHlsJs();
-        if (cancelled) return;
-        if (!Hls || typeof Hls.isSupported !== 'function' || !Hls.isSupported()) {
-          setPlaybackError('HLS playback is unavailable in this browser.');
-          return;
-        }
-
-        hls = new Hls({
-          lowLatencyMode: true,
-          enableWorker: false,
-          xhrSetup: (xhr, rawUrl) => {
-            const nextUrl = sanitizeHlsUrl(rawUrl);
-            if (nextUrl === rawUrl) return;
-            try {
-              xhr.open('GET', nextUrl, true);
-            } catch {}
-          },
-        });
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          console.log('[streaming_catalog] HLS manifest parsed', { src: safeSrc });
-          void video.play?.().catch(() => {});
-        });
-        hls.on(Hls.Events.ERROR, (_evt, data) => {
-          console.warn('[streaming_catalog] HLS error', data);
-          if (!data?.fatal) return;
-          const details = String(data?.details || data?.type || 'hls_error');
-          try {
-            if (data?.type === Hls.ErrorTypes.NETWORK_ERROR) {
-              hls.startLoad();
-              return;
-            }
-            if (data?.type === Hls.ErrorTypes.MEDIA_ERROR) {
-              hls.recoverMediaError();
-              return;
-            }
-          } catch {}
-          setPlaybackError(`Playback error: ${details}`);
-        });
-        hls.loadSource(safeSrc);
-        hls.attachMedia(video);
-      })().catch((e) => {
-        if (!cancelled) setPlaybackError(String(e?.message || e || 'Playback failed'));
-      });
-
-      return () => {
-        cancelled = true;
-        try {
-          if (hls && typeof hls.destroy === 'function') hls.destroy();
-        } catch {}
-        const video = videoRef.current;
-        if (video) {
-          try {
-            video.pause?.();
-          } catch {}
-          try {
-            video.removeAttribute('src');
-            video.load?.();
-          } catch {}
-        }
-      };
-    }, [src, isHls]);
-
-    return React.createElement(
-      React.Fragment,
-      null,
-      React.createElement('video', {
-        ref: videoRef,
-        controls: true,
-        playsInline: true,
-        autoPlay: true,
-        className: 'w-full h-[60vh] bg-black',
-      }),
-      playbackError
-        ? React.createElement('div', { className: 'px-4 py-3 text-sm text-red-200 bg-red-950/40 border-t border-red-900/60' }, playbackError)
-        : null
-    );
-  }
-
-  function PlayerOverlay() {
-    if (!player.open) return null;
-    return (
-      React.createElement('div', { className: 'fixed inset-0 bg-black/80 z-[9999] flex items-center justify-center p-6', onClick: () => setPlayer({ open: false, title: '', src: '', isHls: false }) },
-        React.createElement('div', { className: 'w-full max-w-5xl', onClick: (e) => e.stopPropagation() },
-          React.createElement('div', { className: 'flex items-center justify-between mb-3' },
-            React.createElement('div', { className: 'text-lg font-bold' }, player.title),
-            React.createElement('button', { className: 'px-3 py-2 rounded bg-white/10 hover:bg-white/15', onClick: () => setPlayer({ open: false, title: '', src: '', isHls: false }) }, 'Close')
-          ),
-          React.createElement('div', { className: 'bg-black rounded-lg overflow-hidden border border-white/10' },
-            React.createElement(VideoSurface, { src: player.src, isHls: !!player.isHls })
-          )
-        )
-      )
-    );
-  }
-
-  return (
-    React.createElement('div', null,
-      React.createElement('header', { className: 'sticky top-0 z-20 bg-black/70 backdrop-blur border-b border-white/10' },
-        React.createElement('div', { className: 'px-6 max-w-6xl mx-auto h-14 flex items-center justify-between' },
-          React.createElement('div', { className: 'flex items-center gap-4' },
-            React.createElement('div', { className: 'text-lg font-extrabold tracking-wide text-[var(--nf-red)]' }, 'Lumen'),
-            React.createElement('nav', { className: 'nf-nav hidden md:flex gap-4 text-sm' },
-              React.createElement('a', { href: '#', onClick: (e) => e.preventDefault() }, 'Catalog')
-            )
-          ),
-          React.createElement('div', { className: 'flex items-center gap-3' },
-            React.createElement('input', {
-              className: 'bg-white/10 text-sm px-3 py-2 rounded w-[220px] outline-none border border-white/10 focus:border-white/30',
-              placeholder: 'Search…',
-              value: search,
-              onChange: (e) => setSearch(e.target.value)
-            })
-          )
-        )
-      ),
-
-      loading
-        ? React.createElement('div', { className: 'px-6 max-w-6xl mx-auto py-16 text-white/80' }, 'Loading catalog…')
-        : error
-          ? React.createElement('div', { className: 'px-6 max-w-6xl mx-auto py-16 text-red-300' }, error)
-          : React.createElement(React.Fragment, null,
-              React.createElement(Hero, null),
-              React.createElement('main', { className: 'pb-24' },
-                grouped.map((g) => React.createElement(Row, { key: g.category, title: g.category, list: g.list }))
-              )
-            ),
-
-      React.createElement(PlayerOverlay, null)
-      ,
-      toast?.open
-        ? React.createElement('div', { className: 'fixed bottom-4 right-4 z-[99999] max-w-[90vw]' },
-            React.createElement('div', {
-              className: `px-4 py-3 rounded-lg shadow-lg border border-white/10 backdrop-blur bg-black/70 text-sm flex items-start gap-3 ${
-                toast.kind === 'error'
-                  ? 'text-red-200'
-                  : toast.kind === 'success'
-                    ? 'text-green-200'
-                    : toast.kind === 'warn'
-                      ? 'text-amber-200'
-                      : 'text-white/90'
-              }`
-            },
-              React.createElement('div', { className: 'flex-1' }, toast.message),
-              React.createElement('button', { className: 'text-white/60 hover:text-white', onClick: hideToast, type: 'button' }, '×')
-            )
-          )
-        : null
-    )
+  const filtered = items.filter(item =>
+    item.title.toLowerCase().includes(search.toLowerCase())
   );
+
+  if (!filtered.length) {
+    container.innerHTML = '<div class="empty">No videos found.</div>';
+    return;
+  }
+
+  container.innerHTML = filtered.map((item, index) => `
+    <article class="card">
+      <img class="cover" id="cover-${index}" alt="${escapeHTML(item.title)}" />
+      <div class="info">
+        <h3>${escapeHTML(item.title)}</h3>
+        <div class="meta">${item.year || "Open content"} · ${escapeHTML(item.category || "Collection")}</div>
+        <div class="actions">
+          <button class="btn primary" data-play="${index}">▶ Watch</button>
+          <button class="btn secondary" data-save="${index}">Save</button>
+          <button class="btn secondary" data-tip="${index}">Tip 1 LMN</button>
+        </div>
+      </div>
+    </article>
+  `).join("");
+
+  for (let i = 0; i < filtered.length; i++) {
+    try {
+      const url = await resolveMedia(filtered[i].cover);
+      const img = document.getElementById("cover-" + i);
+      if (img) img.src = url;
+    } catch (e) {}
+  }
+
+  container.querySelectorAll("[data-play]").forEach(button => {
+    button.onclick = () => playVideo(filtered[button.dataset.play]);
+  });
+
+  container.querySelectorAll("[data-save]").forEach(button => {
+    button.onclick = () => saveVideo(filtered[button.dataset.save]);
+  });
+
+  container.querySelectorAll("[data-tip]").forEach(button => {
+    button.onclick = () => tipAuthor(filtered[button.dataset.tip]);
+  });
 }
 
-ReactDOM.createRoot(document.getElementById('app')).render(React.createElement(App));
+function escapeHTML(text) {
+  return String(text).replace(/[&<>"']/g, char => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"
+  })[char]);
+}
+
+async function playVideo(item) {
+  const url = await resolveMedia(item.cid);
+
+  const overlay = document.createElement("div");
+  overlay.className = "overlay";
+  overlay.innerHTML = `
+    <div class="player">
+      <button class="close">Close ✕</button>
+      <h3>${escapeHTML(item.title)}</h3>
+      <video controls autoplay playsinline src="${escapeHTML(url)}"></video>
+      <p class="meta">Streaming decentralized content through Lumen</p>
+    </div>
+  `;
+
+  overlay.querySelector(".close").onclick = () => overlay.remove();
+  overlay.onclick = e => {
+    if (e.target === overlay) overlay.remove();
+  };
+
+  document.body.appendChild(overlay);
+}
+
+async function saveVideo(item) {
+  const lumen = getLumen();
+
+  if (!lumen) {
+    alert("Please open LumenStream inside Lumen Browser to use this feature.");
+    return;
+  }
+
+  try {
+    if (typeof lumen.save === "function") {
+      await lumen.save({
+        cidOrUrl: item.cid,
+        name: item.title
+      });
+    } else if (typeof lumen.pin === "function") {
+      await lumen.pin({
+        cidOrUrl: item.cid,
+        name: item.title
+      });
+    } else {
+      alert("Save feature is not available in this Lumen Browser version.");
+      return;
+    }
+
+    alert("Save request sent!");
+  } catch (error) {
+    alert("Could not save this content: " + error.message);
+  }
+}
+
+async function tipAuthor(item) {
+  const lumen = getLumen();
+
+  if (!lumen || typeof lumen.sendToken !== "function") {
+    alert("Open LumenStream in Lumen Browser to send an LMN tip.");
+    return;
+  }
+
+  if (!item.author) {
+    alert("No creator wallet is available for this video.");
+    return;
+  }
+
+  if (!confirm("Send 1 LMN to this creator?")) return;
+
+  try {
+    await lumen.sendToken({
+      to: item.author,
+      memo: "Tip from LumenStream",
+      amountLmn: 1
+    });
+    alert("Tip request sent!");
+  } catch (error) {
+    alert("Tip failed: " + error.message);
+  }
+}
+
+async function loadCatalog() {
+  try {
+    const response = await fetch("./Catalog.json");
+    if (!response.ok) throw new Error("Catalog.json could not be loaded");
+
+    const data = await response.json();
+    items = (data.items || []).filter(item => item.title && item.cid && item.cover);
+
+    render();
+  } catch (error) {
+    render();
+    document.getElementById("catalog").innerHTML =
+      '<div class="empty">Could not load Catalog.json. Please check the file name and location.</div>';
+    console.error(error);
+  }
+}
+
+loadCatalog();
