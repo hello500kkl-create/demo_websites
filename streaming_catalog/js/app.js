@@ -217,8 +217,8 @@ function App() {
         const data = await res.json();
         console.log('Catalog URL:', res.url, 'Status:', res.status);
         const listRaw = Array.isArray(data?.items) ? data.items : [];
-        const list = listRaw.map(normalizeItem).filter((it) => it.title && it.cid && it.cover);
-        setItems(list);
+        const list = listRaw.map(normalizeItem).filter((it) => it.title && it.cid);
+setItems(list);
         setHero(list[0] || null);
       } catch (e) {
         setError(String(e?.message || e));
