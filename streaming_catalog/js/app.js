@@ -91,6 +91,9 @@ async function resolveUrl(u) {
   try {
     if (L()?.resolveUrl) return await L().resolveUrl(raw);
   } catch {}
+  if (/^lumen:\/\/ipfs\//i.test(raw)) {
+  return 'https://gateway.pinata.cloud/' + raw.replace(/^lumen:\/\//i, '');
+}
   if (/^https?:\/\//i.test(raw)) return raw;
   if (/^lumen:\/\//i.test(raw)) {
     const s = raw.replace(/^lumen:\/\//i, '');
