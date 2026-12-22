@@ -212,7 +212,7 @@ function App() {
       setLoading(true);
       setError('');
       try {
-        const res = await fetch('catalog.json', { cache: 'no-store' });
+        const res = await fetch('./Catalog.json', { cache: 'no-store' });
         if (!res.ok) throw new Error('Failed to load catalog.json');
         const data = await res.json();
         const listRaw = Array.isArray(data?.items) ? data.items : [];
